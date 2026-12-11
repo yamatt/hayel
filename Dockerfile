@@ -35,7 +35,7 @@ FROM scratch AS hook-dispatch
 
 COPY --from=build-hook-dispatch /out/hayel-hook-dispatch /usr/local/bin/hayel-hook-dispatch
 
-FROM alpine:3.24
+FROM alpine:3.25
 
 ENV HAYEL_TEMPLATE_DIRECTORY=/opt/hayel/template
 ENV HAYEL_HOOK_ON=1
