@@ -14,15 +14,25 @@ import (
 )
 
 type authenticator struct {
-	oauth      *oauth2.Config
-	verifier   *oidc.IDTokenVerifier
-	store      *sessionStore
-	logger     *slog.Logger
-	sessionTTL time.Duration
+	oauth           *oauth2.Config
+	verifier        *oidc.IDTokenVerifier
+	store           *sessionStore
+	logger          *slog.Logger
+	sessionTTL      time.Duration
+	repoAccessClaim string
 }
 
-func newAuthenticator(oauthConfig *oauth2.Config, verifier *oidc.IDTokenVerifier, logger *slog.Logger, sessionTTL time.Duration) *authenticator {
-	return &authenticator{oauth: oauthConfig, verifier: verifier, store: newSessionStore(sessionTTL), logger: logger, sessionTTL: sessionTTL}
+func newAuthenticator(oauthConfig *oauth2.Config, verifier *oidc.IDTokenVerifier, logger *slog.Logger, sessionTTL time.Duration, repoAccessClaim string) *authenticator {
+	return &authenticator{oauth: oauthConfig, verifier: verifier, store: newSessionStore(sessionTTL), logger: logger, sessionTTL: sessionTTL, repoAccessClaim: repoAccessClaim}
+}
+
+// accessPolicyFromClaims builds the access policy a token's claims grant.
+// Hayel stays unrestricted, as it is today, unless repoAccessClaim is set.
+func (a *authenticator) accessPolicyFromClaims(claims map[string]any) accessPolicy {
+	if a.repoAccessClaim == "" {
+		return accessPolicy{}
+	}
+	return accessPolicy{restricted: true, patterns: repoPatternsFromClaim(claims[a.repoAccessClaim])}
 }
 
 func (a *authenticator) Register(mux *http.ServeMux, proxy http.Handler) {
@@ -88,13 +98,19 @@ func (a *authenticator) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var claims map[string]any
+	if err := idToken.Claims(&claims); err != nil {
+		a.logger.Error("could not read ID token claims", "error", err)
+	}
+	policy := a.accessPolicyFromClaims(claims)
+
 	session, err := randomToken()
 	if err != nil {
 		a.fail(w, "could not create session", http.StatusInternalServerError, err)
 		return
 	}
 
-	a.store.put(session, idToken.Subject)
+	a.store.put(session, idToken.Subject, policy.patterns)
 	http.SetCookie(w, &http.Cookie{Name: "hayel_session", Value: session, Path: "/", HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteLaxMode, MaxAge: int(a.sessionTTL.Seconds())})
 	http.Redirect(w, r, "/", http.StatusFound)
 }
@@ -125,7 +141,12 @@ func (a *authenticator) requireSession(next http.Handler) http.Handler {
 				// Verify token against OIDC Provider
 				if idToken, err := a.verifier.Verify(r.Context(), tokenString); err == nil {
 					a.logger.Info("cli auth succeeded", "subject", idToken.Subject)
-					next.ServeHTTP(w, r)
+					var claims map[string]any
+					if err := idToken.Claims(&claims); err != nil {
+						a.logger.Error("could not read ID token claims", "error", err)
+					}
+					policy := a.accessPolicyFromClaims(claims)
+					next.ServeHTTP(w, r.WithContext(withAccessPolicy(r.Context(), policy)))
 					return
 				} else {
 					a.logger.Error("jwt verification failed", "error", err, "remote", r.RemoteAddr)
@@ -134,9 +155,12 @@ func (a *authenticator) requireSession(next http.Handler) http.Handler {
 		}
 
 		// 2. Check Browser Session Cookie
-		if cookie, err := r.Cookie("hayel_session"); err == nil && a.store.valid(cookie.Value) {
-			next.ServeHTTP(w, r)
-			return
+		if cookie, err := r.Cookie("hayel_session"); err == nil {
+			if entry, ok := a.store.get(cookie.Value); ok {
+				policy := accessPolicy{restricted: a.repoAccessClaim != "", patterns: entry.patterns}
+				next.ServeHTTP(w, r.WithContext(withAccessPolicy(r.Context(), policy)))
+				return
+			}
 		}
 
 		// 3. Fallback: Redirect browser, or send 401 WITH WWW-Authenticate header for CLI

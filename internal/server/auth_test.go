@@ -13,7 +13,7 @@ import (
 
 func TestRequireSession(t *testing.T) {
 	store := newSessionStore(time.Hour)
-	store.put("valid-session", "user-1")
+	store.put("valid-session", "user-1", nil)
 	auth := &authenticator{store: store, logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)

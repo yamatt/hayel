@@ -86,6 +86,75 @@ func TestGitRepositoryHandlerListsRepositories(t *testing.T) {
 	}
 }
 
+func TestGitRepositoryHandlerListsOnlyAuthorizedRepositories(t *testing.T) {
+	root := t.TempDir()
+	createBareRepo(t, filepath.Join(root, "ops", "repo-one"))
+	createBareRepo(t, filepath.Join(root, "other", "repo-two"))
+
+	handler := &gitRepositoryHandler{
+		root:   root,
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		backend: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		}),
+	}
+
+	ctx := withAccessPolicy(t.Context(), accessPolicy{restricted: true, patterns: []string{"ops/*"}})
+	req := httptest.NewRequest(http.MethodGet, "/", nil).WithContext(ctx)
+	res := httptest.NewRecorder()
+	handler.ServeHTTP(res, req)
+
+	var payload struct {
+		Repositories []string `json:"repositories"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode JSON response: %v", err)
+	}
+	if len(payload.Repositories) != 1 || payload.Repositories[0] != "ops/repo-one" {
+		t.Fatalf("repositories = %#v, want only ops/repo-one", payload.Repositories)
+	}
+}
+
+func TestGitRepositoryHandlerRejectsUnauthorizedRepository(t *testing.T) {
+	root := t.TempDir()
+	handler := &gitRepositoryHandler{
+		root:   root,
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		backend: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		}),
+	}
+
+	ctx := withAccessPolicy(t.Context(), accessPolicy{restricted: true, patterns: []string{"ops/*"}})
+	req := httptest.NewRequest(http.MethodGet, "/other/repo-name", nil).WithContext(ctx)
+	res := httptest.NewRecorder()
+	handler.ServeHTTP(res, req)
+
+	if res.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want %d", res.Code, http.StatusForbidden)
+	}
+}
+
+func TestGitRepositoryHandlerAllowsAuthorizedRepository(t *testing.T) {
+	root := t.TempDir()
+	handler := &gitRepositoryHandler{
+		root:   root,
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		backend: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		}),
+	}
+
+	ctx := withAccessPolicy(t.Context(), accessPolicy{restricted: true, patterns: []string{"ops/*"}})
+	req := httptest.NewRequest(http.MethodGet, "/ops/repo-name", nil).WithContext(ctx)
+	res := httptest.NewRecorder()
+	handler.ServeHTTP(res, req)
+
+	if res.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want %d", res.Code, http.StatusNoContent)
+	}
+}
+
 func TestGitRepositoryHandlerCreatesAndDeletesRepositories(t *testing.T) {
 	root := t.TempDir()
 	handler := &gitRepositoryHandler{

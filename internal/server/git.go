@@ -41,17 +41,22 @@ type gitRepositoryHandler struct {
 }
 
 func (h *gitRepositoryHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	policy := accessPolicyFromContext(r.Context())
 	if r.URL.Path == "/" {
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		h.listRepositories(w)
+		h.listRepositories(w, policy)
 		return
 	}
 	repository, endpoint, ok := repositoryPath(r.URL.Path)
 	if !ok {
 		http.Error(w, "invalid repository path", http.StatusBadRequest)
+		return
+	}
+	if !policy.allows(repository) {
+		http.Error(w, "not authorized for this repository", http.StatusForbidden)
 		return
 	}
 	fullPath := filepath.Join(h.root, filepath.FromSlash(repository))
@@ -80,13 +85,14 @@ func (h *gitRepositoryHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 	h.backend.ServeHTTP(w, r)
 }
 
-func (h *gitRepositoryHandler) listRepositories(w http.ResponseWriter) {
+func (h *gitRepositoryHandler) listRepositories(w http.ResponseWriter, policy accessPolicy) {
 	repositories, err := h.repositories()
 	if err != nil {
 		h.logger.Error("could not list repositories", "error", err)
 		http.Error(w, "could not list repositories", http.StatusInternalServerError)
 		return
 	}
+	repositories = policy.filter(repositories)
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(struct {
 		Repositories []string `json:"repositories"`

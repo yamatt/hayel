@@ -11,7 +11,7 @@ Running your own single-user, serverless Git server focused on HTTPS and OIDC au
 
 It authenticates requests with OIDC and invokes Git's built-in `git-http-backend` to manage on-disk repositories over HTTP.
 
-Any user successfully authenticated by the configured OIDC provider is authorized to use the server. Hayel does not maintain a separate local user allowlist.
+Any user successfully authenticated by the configured OIDC provider is authorized to use the server. Hayel does not maintain a separate local user allowlist. Optionally, `repo_access_claim` restricts *which* repositories an authenticated user may use, based on a claim from their OIDC provider — see [Restricting access to specific repositories](#restricting-access-to-specific-repositories).
 
 Repositories are addressed by paths such as `/group/repo-name`. A bare repository is created automatically when the first push is received at that path. An authenticated `DELETE /group/repo-name` removes the repository and returns `204 No Content`.
 
@@ -61,6 +61,43 @@ The corresponding environment variables and command-line flags are:
   login session stays valid, both as the session cookie's lifetime and as
   the server-side expiry checked on every request. Accepts any Go duration
   string, for example `30m` or `24h`.
+- `HAYEL_REPO_ACCESS_CLAIM` / `--repo-access-claim` (default blank/off): Name
+  of an OIDC claim that lists the repository path patterns a user may
+  access. If unset, every authenticated user may access every repository,
+  as described above. See [Restricting access to specific repositories](#restricting-access-to-specific-repositories).
+
+### Restricting access to specific repositories
+
+By default any authenticated user can read, push to, and delete any
+repository. Setting `repo_access_claim` to the name of an OIDC claim turns
+on per-repository authorization: Hayel reads that claim from the user's
+verified ID token and only allows access to repositories whose path
+matches one of the claim's values.
+
+A claim value can be:
+
+- a single repository path, e.g. `group/repo-name`,
+- a glob pattern matched one path segment at a time, e.g. `group/*` (this
+  matches `group/repo-name` but not `group/sub/repo-name`),
+- several patterns, either as a JSON array (`["group/*", "other/repo"]`) or
+  as a comma-separated string (`group/*, other/repo`).
+
+How you get your IdP to emit such a claim is provider-specific. For
+example, in [Pocket ID](https://github.com/pocket-id/pocket-id) you can
+add a custom claim to a user group (e.g. key `hayel_repos`, value
+`["group/*"]`); every member of that group then gets `hayel_repos` on
+their token, and Pocket ID automatically unions the values of multiple
+groups a user belongs to. Other providers (Keycloak, Auth0, Okta,
+Authentik, ...) have their own way of mapping groups or roles onto a
+custom token claim — Hayel just reads whatever ends up under the
+configured claim name, in whichever of the shapes above it takes.
+
+Access decisions are only as fresh as the token or session they were
+read from: a change to a user's groups/claims in the IdP takes effect the
+next time they log in (browser sessions) or their client requests a fresh
+token (CLI/git pushes), not immediately. A shorter `session_ttl` makes
+browser sessions reflect access changes sooner, at the cost of asking
+users to log in more often.
 
 ### Hook dispatch templates
 
@@ -120,7 +157,7 @@ If you set `HAYEL_HOOK_REPO_DIR` before you have created a hook repo, it will bl
 
 If `HAYEL_TEMPLATE_DIRECTORY` is unset when repos are pushed to Hayel, they will be missing the hooks and you will have to manually add them.
 
-Note the hooks can access anything on the server.
+Note the hooks can access anything on the server. If you use `repo_access_claim` to restrict access, make sure the hook-source repository's path is covered by only the most trusted users' claim values: anyone who can push to it can run arbitrary code as the server on every future push, to every repository.
 
 ## Configuring your local Git to authenticate to Hayel
 

@@ -49,6 +49,7 @@ func New(ctx context.Context, cfg Config, logger *slog.Logger) (*Server, error) 
 		provider.Verifier(&oidc.Config{ClientID: cfg.OIDCClientID}),
 		logger,
 		sessionTTL,
+		cfg.RepoAccessClaim,
 	)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/.well-known/hayel-config", func(w http.ResponseWriter, r *http.Request) {

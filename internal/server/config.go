@@ -27,6 +27,7 @@ type Config struct {
 	OIDCSecret        string `koanf:"oidc_client_secret"`
 	OIDCRedirect      string `koanf:"oidc_redirect_url"`
 	SessionTTL        string `koanf:"session_ttl"`
+	RepoAccessClaim   string `koanf:"repo_access_claim"`
 }
 
 func ConfigFromFlags() (Config, error) {
@@ -41,6 +42,7 @@ func ConfigFromFlags() (Config, error) {
 	flags.String("oidc-client-secret", "", "OIDC client secret")
 	flags.String("oidc-redirect-url", "", "OIDC callback URL")
 	flags.String("session-ttl", "", "how long a login session stays valid, e.g. 12h (default 12h)")
+	flags.String("repo-access-claim", "", "name of the OIDC claim listing the repo path patterns a user may access (default: no restriction)")
 	if err := flags.Parse(os.Args[1:]); err != nil {
 		return Config{}, err
 	}
