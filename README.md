@@ -57,6 +57,10 @@ The corresponding environment variables and command-line flags are:
 - `HAYEL_OIDC_REDIRECT_URL` / `--oidc-redirect-url` (default N/a):
   Registered callback URL, for example
   `https://git.example.com/auth/callback`.
+- `HAYEL_SESSION_TTL` / `--session-ttl` (default `12h`): How long a browser
+  login session stays valid, both as the session cookie's lifetime and as
+  the server-side expiry checked on every request. Accepts any Go duration
+  string, for example `30m` or `24h`.
 
 ### Hook dispatch templates
 

@@ -3,6 +3,7 @@ package server
 import (
 	"os"
 	"testing"
+	"time"
 )
 
 func TestConfigValidateAndEnvOr(t *testing.T) {
@@ -60,5 +61,33 @@ func TestConfigFromFlagsUsesEnvAndFlags(t *testing.T) {
 	}
 	if cfg.OIDCClientID != "env-client" {
 		t.Fatalf("OIDCClientID = %q, want %q", cfg.OIDCClientID, "env-client")
+	}
+}
+
+func TestConfigSessionDuration(t *testing.T) {
+	cfg := Config{OIDCIssuer: "https://issuer.example.com"}
+	duration, err := cfg.SessionDuration()
+	if err != nil {
+		t.Fatalf("SessionDuration() returned error: %v", err)
+	}
+	if duration != defaultSessionTTL {
+		t.Fatalf("SessionDuration() = %v, want default %v", duration, defaultSessionTTL)
+	}
+
+	cfg.SessionTTL = "30m"
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("expected validation to pass with a valid session ttl: %v", err)
+	}
+	duration, err = cfg.SessionDuration()
+	if err != nil {
+		t.Fatalf("SessionDuration() returned error: %v", err)
+	}
+	if duration != 30*time.Minute {
+		t.Fatalf("SessionDuration() = %v, want %v", duration, 30*time.Minute)
+	}
+
+	cfg.SessionTTL = "not-a-duration"
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("expected validation to fail for an invalid session ttl")
 	}
 }

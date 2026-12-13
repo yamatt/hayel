@@ -33,6 +33,10 @@ func New(ctx context.Context, cfg Config, logger *slog.Logger) (*Server, error) 
 	if err != nil {
 		return nil, fmt.Errorf("configure git HTTP backend: %w", err)
 	}
+	sessionTTL, err := cfg.SessionDuration()
+	if err != nil {
+		return nil, fmt.Errorf("invalid session ttl: %w", err)
+	}
 
 	auth := newAuthenticator(
 		&oauth2.Config{
@@ -44,6 +48,7 @@ func New(ctx context.Context, cfg Config, logger *slog.Logger) (*Server, error) 
 		},
 		provider.Verifier(&oidc.Config{ClientID: cfg.OIDCClientID}),
 		logger,
+		sessionTTL,
 	)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/.well-known/hayel-config", func(w http.ResponseWriter, r *http.Request) {

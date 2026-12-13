@@ -1,20 +1,29 @@
 package server
 
-import "sync"
+import (
+	"sync"
+	"time"
+)
 
-type sessionStore struct {
-	mu       sync.RWMutex
-	sessions map[string]string
+type sessionEntry struct {
+	subject   string
+	expiresAt time.Time
 }
 
-func newSessionStore() *sessionStore {
-	return &sessionStore{sessions: make(map[string]string)}
+type sessionStore struct {
+	mu       sync.Mutex
+	sessions map[string]sessionEntry
+	ttl      time.Duration
+}
+
+func newSessionStore(ttl time.Duration) *sessionStore {
+	return &sessionStore{sessions: make(map[string]sessionEntry), ttl: ttl}
 }
 
 func (s *sessionStore) put(session, subject string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.sessions[session] = subject
+	s.sessions[session] = sessionEntry{subject: subject, expiresAt: time.Now().Add(s.ttl)}
 }
 
 func (s *sessionStore) delete(session string) {
@@ -24,8 +33,15 @@ func (s *sessionStore) delete(session string) {
 }
 
 func (s *sessionStore) valid(session string) bool {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	_, ok := s.sessions[session]
-	return ok
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry, ok := s.sessions[session]
+	if !ok {
+		return false
+	}
+	if time.Now().After(entry.expiresAt) {
+		delete(s.sessions, session)
+		return false
+	}
+	return true
 }

@@ -7,20 +7,22 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
 )
 
 type authenticator struct {
-	oauth    *oauth2.Config
-	verifier *oidc.IDTokenVerifier
-	store    *sessionStore
-	logger   *slog.Logger
+	oauth      *oauth2.Config
+	verifier   *oidc.IDTokenVerifier
+	store      *sessionStore
+	logger     *slog.Logger
+	sessionTTL time.Duration
 }
 
-func newAuthenticator(oauthConfig *oauth2.Config, verifier *oidc.IDTokenVerifier, logger *slog.Logger) *authenticator {
-	return &authenticator{oauth: oauthConfig, verifier: verifier, store: newSessionStore(), logger: logger}
+func newAuthenticator(oauthConfig *oauth2.Config, verifier *oidc.IDTokenVerifier, logger *slog.Logger, sessionTTL time.Duration) *authenticator {
+	return &authenticator{oauth: oauthConfig, verifier: verifier, store: newSessionStore(sessionTTL), logger: logger, sessionTTL: sessionTTL}
 }
 
 func (a *authenticator) Register(mux *http.ServeMux, proxy http.Handler) {
@@ -93,7 +95,7 @@ func (a *authenticator) callback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	a.store.put(session, idToken.Subject)
-	http.SetCookie(w, &http.Cookie{Name: "hayel_session", Value: session, Path: "/", HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteLaxMode, MaxAge: 12 * 60 * 60})
+	http.SetCookie(w, &http.Cookie{Name: "hayel_session", Value: session, Path: "/", HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteLaxMode, MaxAge: int(a.sessionTTL.Seconds())})
 	http.Redirect(w, r, "/", http.StatusFound)
 }
 

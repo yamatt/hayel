@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/knadh/koanf/parsers/toml"
 	"github.com/knadh/koanf/providers/env"
@@ -14,6 +15,9 @@ import (
 	"github.com/spf13/pflag"
 )
 
+// defaultSessionTTL is used whenever SessionTTL is left unset.
+const defaultSessionTTL = 12 * time.Hour
+
 type Config struct {
 	Listen            string `koanf:"listen"`
 	RepositoryRoot    string `koanf:"repository_root"`
@@ -22,6 +26,7 @@ type Config struct {
 	OIDCClientID      string `koanf:"oidc_client_id"`
 	OIDCSecret        string `koanf:"oidc_client_secret"`
 	OIDCRedirect      string `koanf:"oidc_redirect_url"`
+	SessionTTL        string `koanf:"session_ttl"`
 }
 
 func ConfigFromFlags() (Config, error) {
@@ -35,6 +40,7 @@ func ConfigFromFlags() (Config, error) {
 	flags.String("oidc-client-id", "", "OIDC client ID")
 	flags.String("oidc-client-secret", "", "OIDC client secret")
 	flags.String("oidc-redirect-url", "", "OIDC callback URL")
+	flags.String("session-ttl", "", "how long a login session stays valid, e.g. 12h (default 12h)")
 	if err := flags.Parse(os.Args[1:]); err != nil {
 		return Config{}, err
 	}
@@ -101,7 +107,21 @@ func (c Config) Validate() error {
 			return fmt.Errorf("template directory %q is not a directory", c.TemplateDirectory)
 		}
 	}
+	if c.SessionTTL != "" {
+		if _, err := time.ParseDuration(c.SessionTTL); err != nil {
+			return fmt.Errorf("session ttl %q is invalid: %w", c.SessionTTL, err)
+		}
+	}
 	return nil
+}
+
+// SessionDuration returns how long a login session stays valid, falling
+// back to defaultSessionTTL when SessionTTL is unset.
+func (c Config) SessionDuration() (time.Duration, error) {
+	if c.SessionTTL == "" {
+		return defaultSessionTTL, nil
+	}
+	return time.ParseDuration(c.SessionTTL)
 }
 
 func envOr(name, fallback string) string {

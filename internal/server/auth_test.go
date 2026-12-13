@@ -6,12 +6,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"golang.org/x/oauth2"
 )
 
 func TestRequireSession(t *testing.T) {
-	store := newSessionStore()
+	store := newSessionStore(time.Hour)
 	store.put("valid-session", "user-1")
 	auth := &authenticator{store: store, logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -46,7 +47,7 @@ func TestLoginSetsStateCookie(t *testing.T) {
 			RedirectURL: "https://git.example.com/auth/callback",
 		},
 		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		store:  newSessionStore(),
+		store:  newSessionStore(time.Hour),
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/auth/login", nil)
