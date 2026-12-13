@@ -67,4 +67,41 @@ func TestLoginSetsStateCookie(t *testing.T) {
 	if cookies[0].Value == "" {
 		t.Fatal("expected state cookie value to be non-empty")
 	}
+	for _, cookie := range cookies {
+		if !cookie.Secure {
+			t.Fatalf("cookie %q is not marked Secure", cookie.Name)
+		}
+	}
+}
+
+func TestLoginSetsSecureCookiesOverPlainHTTP(t *testing.T) {
+	auth := &authenticator{
+		oauth: &oauth2.Config{
+			ClientID:    "hayel-client",
+			Endpoint:    oauth2.Endpoint{AuthURL: "https://issuer.example.com/auth"},
+			RedirectURL: "https://git.example.com/auth/callback",
+		},
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		store:  newSessionStore(time.Hour),
+	}
+
+	// httptest.NewRequest builds a request with r.TLS == nil, matching how
+	// requests arrive when TLS is terminated by a reverse proxy in front of
+	// Hayel. Cookies must still be Secure in that case.
+	req := httptest.NewRequest(http.MethodGet, "/auth/login", nil)
+	if req.TLS != nil {
+		t.Fatal("expected the test request to have no TLS connection state")
+	}
+	res := httptest.NewRecorder()
+	auth.login(res, req)
+
+	cookies := res.Result().Cookies()
+	if len(cookies) == 0 {
+		t.Fatal("expected cookies to be set")
+	}
+	for _, cookie := range cookies {
+		if !cookie.Secure {
+			t.Fatalf("cookie %q is not marked Secure despite the request having no TLS state", cookie.Name)
+		}
+	}
 }
